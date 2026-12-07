@@ -179,6 +179,18 @@ latex-forge profile clear
 
 Works with the built-in templates and the gallery ones (CVs get your contact details, reports get your university and supervisor).
 
+### Your logos
+
+Pick your university and UFR once, and every new project starts with their official logos on the title page, plus your own (company, lab…) if you want:
+
+```bash
+latex-forge logo search "paris cite maths"
+latex-forge logo use universite-paris-cite/ufr-mathematiques-informatique
+latex-forge logo custom add ~/Downloads/acme.pdf     # copied into every project
+```
+
+The catalogue lives in the [gallery](https://github.com/thmsgo18/latex-forge-gallery/tree/main/logos) and starts with the universities of Paris and Île-de-France; anyone can [add theirs](https://github.com/thmsgo18/latex-forge-gallery/blob/main/CONTRIBUTING.md#adding-your-institutions-logos). Without a university in your profile, no institution logo is added. Details: [docs/logos.md](docs/logos.md).
+
 ## Compile from the terminal
 
 No VS Code? No problem.
@@ -322,6 +334,7 @@ latex-forge diagnose
 | `latex-forge template update [NAME] [--json]` | Update installed gallery templates |
 | `latex-forge template remove NAME` | Remove an installed template |
 | `latex-forge profile set / show / clear` | Manage your auto-fill profile |
+| `latex-forge logo search / list / show / use / add / custom / update` | Institution logos and your own logos ([docs](docs/logos.md)) |
 | `latex-forge setup [--install-tex] [--tex light\|full\|system] [--yes] [--verify]` | Install LaTeX (no admin rights by default) and check it works |
 | `latex-forge setup --check-only` / `--reinstall-tex` / `--remove-tex` | Only check / repair / uninstall the LaTeX managed by latex-forge |
 | `latex-forge diagnose [--json]` | Environment health check |

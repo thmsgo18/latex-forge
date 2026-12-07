@@ -177,7 +177,7 @@ Manages the user profile stored in `~/.latex-forge/profile.toml`.
 latex-forge profile set
 ```
 
-Interactive prompt that walks through all profile fields. Press Enter to keep the current value. Leave blank to clear a field.
+Interactive prompt that walks through all profile fields. Press Enter to keep the current value. Leave blank to clear a field. The *University* and *Faculty / UFR* answers are looked up in the logo catalogue: pick a match to get its logos in every new project, or keep what you typed.
 
 ### show
 
@@ -196,6 +196,22 @@ latex-forge profile clear
 Deletes the profile file entirely.
 
 ---
+
+## latex-forge logo
+
+Institution logos (catalogue in the gallery) and your own logos. See [Logos](logos.md).
+
+| Command | Description |
+|---|---|
+| `latex-forge logo search WORDS… [--limit N] [--json]` | Find institutions and components; each result has a ref, `<institution>` or `<institution>/<component>` |
+| `latex-forge logo list [--country CC] [--city CITY] [--json]` | List the catalogue (`--json` includes components and logo URLs) |
+| `latex-forge logo show REF [--json]` | Show an institution's logo variants and components |
+| `latex-forge logo use REF` / `--none` | Choose your institution in the profile, for every new project |
+| `latex-forge logo add REF [--project DIR] [--json]` | Put an institution's logos into an existing project and point its title page at them |
+| `latex-forge logo custom add FILE…` / `list [--json]` / `remove NAME` | Manage your own logos, copied into every new project |
+| `latex-forge logo update` | Download the catalogue index now (otherwise refreshed daily) |
+
+`LATEX_FORGE_LOGOS_INDEX` points the CLI at another index (a URL, or the path of a local `logos.json`), e.g. to try a gallery checkout before its pull request is merged.
 
 ## latex-forge diagnose
 

@@ -65,6 +65,7 @@ nav:
   - User guide:
     - CLI reference: commands.md
     - Profile: profile.md
+    - Logos: logos.md
     - Templates: templates.md
   - Architecture:
     - Overview: architecture/overview.md

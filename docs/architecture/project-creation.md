@@ -11,7 +11,7 @@ flowchart TD
     C["Copy template files\n(excl. build artifacts)"]
     D["Rename main.tex to\n<name>.tex"]
     E["Copy required .sty files\nfrom styles/packages/"]
-    F["Copy logo assets\nto assets/logos/"]
+    F["install_project_logos()\nprofile institution logos\n+ your own logos → assets/logos/"]
     G["Write .vscode/settings.json\n(engine flag, LaTeX Workshop recipe)"]
     H["Write .gitignore"]
     I["Write scripts/setup.sh,bat,py\n+ toolchain.py"]
