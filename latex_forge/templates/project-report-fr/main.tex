@@ -11,19 +11,23 @@
 \addbibresource{bibliography/references.bib}
 \usepackage{styles/packages/university-project-report}
 
+\usepackage{etoolbox}
 \input{frontmatter/metadata.tex}
 
-\newcommand{\insertuniversitylogo}{%
-  \IfFileExists{\universitylogo}{%
-    \includegraphics[width=3.2cm]{\universitylogo}
+% #1 = logo file name, #2 = label of the box shown while the file is missing.
+\newcommand{\insertlogo}[2]{%
+  \IfFileExists{#1}{%
+    \includegraphics[width=0.42\textwidth,height=1.8cm,keepaspectratio]{#1}%
   }{%
-    \IfFileExists{assets/logos/\universitylogo}{%
-      \includegraphics[width=3.2cm]{assets/logos/\universitylogo}
+    \IfFileExists{assets/logos/#1}{%
+      \includegraphics[width=0.42\textwidth,height=1.8cm,keepaspectratio]{assets/logos/#1}%
     }{%
-      \fbox{\parbox[c][3cm][c]{5cm}{\centering\small University logo \\ \texttt{\universitylogo}}}
+      \fbox{\parbox[c][3cm][c]{5cm}{\centering\small #2 \\ \texttt{#1}}}%
     }%
   }%
 }
+\newcommand{\insertuniversitylogo}{\insertlogo{\universitylogo}{University logo}}
+\newcommand{\insertfacultylogo}{\insertlogo{\facultylogo}{Faculty logo}}
 
 \begin{document}
 
@@ -32,8 +36,11 @@
 
   \noindent
   \begin{minipage}{\textwidth}
-    \hfill
-    \insertuniversitylogo
+    \ifdefempty{\facultylogo}{%
+      \hfill\insertuniversitylogo
+    }{%
+      \insertuniversitylogo\hfill\insertfacultylogo
+    }%
   \end{minipage}
 
   \vspace*{1cm}

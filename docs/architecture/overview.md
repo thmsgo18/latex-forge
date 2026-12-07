@@ -8,6 +8,8 @@ latex_forge/
   project.py           # Project scaffolding (create, rename, template listing)
   build.py             # latexmk invocation, engine detection, missing-package recovery
   profile.py           # Profile CRUD and injection into .tex files
+  logos.py             # Logo catalogue: download/cache, search, copy logos into projects
+  logo_commands.py     # `logo` subcommands and the University/Faculty pickers of `profile set`
   config.py            # ~/.latex-forge.toml user preferences
   template_manager.py  # Install, update and remove user-installed templates
   installed_templates.py  # Persistence layer for installed template metadata
@@ -21,7 +23,7 @@ latex_forge/
   agents_templates/    # AGENTS.md fragment files assembled at project creation
   getting_started_templates/  # GETTING_STARTED.md fragment files
   scripts_templates/   # Project setup scripts (setup.sh/bat/py); toolchain.py is copied next to them
-  assets/              # Logo and image assets copied into new projects
+  assets/              # Image assets
 ```
 
 ## Data flow

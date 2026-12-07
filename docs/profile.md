@@ -25,8 +25,8 @@ The profile stores your personal information once in `~/.latex-forge/profile.tom
 
 | Key | Label | Example |
 |---|---|---|
-| `university` | University | `Universite Paris Cite` |
-| `faculty` | Faculty / UFR | `UFR Mathematiques et Informatique` |
+| `university` | University | `Université Paris Cité` |
+| `faculty` | Faculty / UFR | `UFR de Mathématiques et Informatique` |
 | `program` | Program | `Master Informatique` |
 | `supervisor` | Supervisor | `Prof. Jane Smith` |
 
@@ -37,6 +37,18 @@ The profile stores your personal information once in `~/.latex-forge/profile.tom
 | `company` | Company | `Acme Corp` |
 | `department` | Department | `Engineering` |
 | `job_title` | Job title | `Software Engineer` |
+
+### Logos
+
+| Key | Label | Example |
+|---|---|---|
+| `university_id` | University logo (catalogue id) | `universite-paris-cite` |
+| `faculty_id` | Faculty logo (catalogue id) | `ufr-mathematiques-informatique` |
+| `custom_logos_dir` | Custom logos folder | `~/Dropbox/brand` (default `~/.latex-forge/logos/custom`) |
+| `company_logo` | Main custom logo (file name) | `acme.pdf` |
+
+`university_id` and `faculty_id` are set by `latex-forge logo use` or by the
+University and Faculty prompts of `profile set`; see [Logos](logos.md).
 
 ## How injection works
 

@@ -531,6 +531,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     t_remove.add_argument("name", help="Name of the template to remove.")
 
+    # ── logo ─────────────────────────────────────────────────────────────
+    from .logo_commands import add_logo_parser
+    add_logo_parser(subparsers)
+
     diagnose_parser = subparsers.add_parser(
         "diagnose",
         help="Check the latex-forge environment (LaTeX, latexmk, profile, etc.).",
@@ -570,9 +574,15 @@ def main(argv: list[str] | None = None) -> int:
     argcomplete.autocomplete(parser)
     args = parser.parse_args(argv)
 
+    # ── latex-forge logo (search / list / show / add / use / custom) ─────
+    if args.command == "logo":
+        from .logo_commands import run_logo_command
+        return run_logo_command(args)
+
     # ── latex-forge profile (set / show / clear) ─────────────────────────
     if args.command == "profile":
         from .profile import (
+            CATALOGUE_KEYS,
             PROFILE_SCHEMA,
             SECTION_HEADERS,
             clear_profile,
@@ -594,12 +604,31 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Saved to: {profile_path()}")
             print()
 
+            from .logo_commands import (
+                load_catalogue_for_prompts,
+                prompt_faculty,
+                prompt_university,
+            )
+            catalogue = None
+
             prev_section: str | None = None
             for key, label, section in PROFILE_SCHEMA:
                 if section != prev_section:
                     header = SECTION_HEADERS[section]
                     print(f"── {header} " + "─" * (52 - len(header)))
                     prev_section = section
+                if key in CATALOGUE_KEYS:
+                    continue
+                if key in ("university", "faculty"):
+                    # Typed names are looked up in the logo catalogue, which
+                    # also sets university_id / faculty_id.
+                    if catalogue is None and key == "university":
+                        catalogue = load_catalogue_for_prompts()
+                    picker = prompt_university if key == "university" else prompt_faculty
+                    if not picker(new_values, catalogue):
+                        print("")
+                        return 1
+                    continue
                 cur = current.get(key, "")
                 prompt = f"  {label} [{cur}]: " if cur else f"  {label}: "
                 try:

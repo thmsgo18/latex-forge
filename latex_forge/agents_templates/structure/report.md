@@ -4,7 +4,7 @@
 | `backmatter/` | Déclaration IA, remerciements, fin de document |
 | `images/` | Fichiers images (PNG, JPG, PDF) |
 | `figures/` | Figures TikZ/pgfplots (sources LaTeX) |
-| `assets/logos/` | Logos université et projet |
+| `assets/logos/` | Logos (université, UFR, logos perso) — `latex-forge logo add <id>` |
 | `bibliography/references.bib` | Fichier de références BibTeX |
 | `styles/packages/` | Fichiers de style — **NE PAS MODIFIER** |
 | `build/` | PDF compilé — généré automatiquement |

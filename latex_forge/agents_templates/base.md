@@ -161,7 +161,7 @@ rendered PDF.
 ## Do not modify
 
 - `styles/packages/*.sty` — managed by latex-forge; edits will be overwritten on reinstall
-- `assets/logos/` — logo assets
+- `assets/logos/` — logos copied from the user's profile (`latex-forge logo add <id>` adds more; `latex-forge logo search <name>` finds an institution)
 - The `\input` / `\include` order in `@@NAME@@.tex` (section order matters for cross-references)
 
 ---

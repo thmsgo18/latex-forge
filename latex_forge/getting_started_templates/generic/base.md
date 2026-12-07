@@ -27,7 +27,7 @@ Save `@@NAME@@.tex` in VS Code → LaTeX Workshop compiles automatically → PDF
 | `backmatter/` | AI statement and end matter |
 | `images/` | All images: photos, screenshots, PNG/JPG files |
 | `figures/` | TikZ/pgfplots diagrams (LaTeX source figures, not image files) |
-| `assets/logos/` | University and project logos |
+| `assets/logos/` | Logos from your profile; add more with `latex-forge logo add <id>` |
 @@EXTRA_FOLDERS@@| `styles/packages/` | Embedded LaTeX styles — do not edit |
 | `build/` | @@BUILD_ROW@@ |
 

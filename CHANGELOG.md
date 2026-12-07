@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Institution logos**: choose your university and UFR (or faculty, institute, IUT…) once, and every new project gets their official logos in `assets/logos/`, wired into the title page. The catalogue lives in the gallery (`logos/`, starting with Paris) and is downloaded on demand, cached, and checked against SHA-256 sums. New `latex-forge logo` commands: `search`, `list`, `show`, `use` (profile), `add` (existing project), `update`, all with `--json` where they print data.
+- `profile set` looks the *University* and *Faculty / UFR* answers up in the catalogue; new profile keys `university_id`, `faculty_id`, `custom_logos_dir`, `company_logo`.
+- **Your own logos**: every file of `~/.latex-forge/logos/custom/` (or the folder set in `custom_logos_dir`) is copied into each new project; manage them with `latex-forge logo custom add / list / remove`. The main one fills `\companylogo`.
+- The built-in `project-report-en`, `project-report-fr` and `research` templates show the faculty logo next to the university logo (new `\facultylogo` placeholder).
+
+### Changed
+- New projects no longer get Université Paris Cité's logos, nor its name, by default: without a university in the profile, the title page shows a "University logo" box and a neutral university name.
+- `save_profile` keeps keys it doesn't know instead of dropping them.
+
+
 ## [0.8.2] - 2026-11-07
 
 ### Security
