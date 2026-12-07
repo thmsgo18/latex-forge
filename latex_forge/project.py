@@ -14,7 +14,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+from typing import Callable
 
 
 # Short descriptions shown in `latex-forge list-templates` and the
@@ -311,11 +313,6 @@ def user_templates_dir() -> Path:
 def styles_dir() -> Path:
     """Return the directory containing the shared .sty style files."""
     return package_dir() / "styles" / "packages"
-
-
-def logos_dir() -> Path:
-    """Return the directory containing the bundled university/project logo assets."""
-    return package_dir() / "assets" / "logos"
 
 
 def available_templates() -> list[str]:
@@ -661,11 +658,13 @@ def create_project(
     sharing: str = "full",
     build_before_commit: bool = False,
     install_packages: bool = False,
+    on_warning: Callable[[str], None] | None = None,
 ) -> tuple[Path, Path]:
     """Scaffold a new project named *name* from *template* under *output_dir*.
 
-    Copies the template, brings in its required local .sty files and shared
-    logo assets, generates the VS Code/.gitignore/setup-script/GETTING_STARTED/
+    Copies the template, brings in its required local .sty files and the
+    logos chosen in the user's profile (institution logos from the
+    catalogue plus their own logos, see ``logos.py``), generates the VS Code/.gitignore/setup-script/GETTING_STARTED/
     AGENTS.md companion files, applies the user's saved profile (if any), and
     sets up versioning per *repo_mode*. The partially created directory is
     removed if any step fails.
@@ -691,6 +690,10 @@ def create_project(
     lightweight TinyTeX) — see :func:`toolchain.ensure_project_packages`.
     This never fails the creation: worst case, missing packages are
     installed on the first ``latex-forge build``.
+
+    Logos never fail the creation either: what can't be added (offline with
+    no cached catalogue, unknown id...) is passed to *on_warning*, which
+    prints to stderr by default.
 
     Returns ``(target_dir, main_tex_file)``.
     """
@@ -727,15 +730,6 @@ def create_project(
         for copied_style in local_style_dir.glob("*.sty"):
             patch_local_style(copied_style)
 
-        for logo_path in sorted(logos_dir().iterdir()):
-            if should_ignore(logo_path):
-                continue
-            destination = target_dir / "assets" / "logos" / logo_path.name
-            if logo_path.is_dir():
-                shutil.copytree(logo_path, destination)
-            else:
-                shutil.copy2(logo_path, destination)
-
         (target_dir / "assets" / "logos" / ".gitkeep").touch(exist_ok=True)
         engine = _read_template_engine(source_dir)
         write_project_vscode_settings(target_dir, engine)
@@ -753,8 +747,14 @@ def create_project(
         )
         write_agents_md(target_dir, name, template, engine=engine)
 
+        from .logos import install_project_logos
         from .profile import apply_profile_to_project, load_profile
-        apply_profile_to_project(target_dir, template, load_profile())
+        profile = load_profile()
+        logos = install_project_logos(target_dir, profile)
+        warn = on_warning or (lambda message: print(f"Warning: {message}", file=sys.stderr))
+        for message in logos.warnings:
+            warn(message)
+        apply_profile_to_project(target_dir, template, profile, logos=logos)
 
         if install_packages:
             from .toolchain import ensure_project_packages

@@ -30,4 +30,7 @@ def _isolated_home(request, tmp_path_factory, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("TINYTEX_DIR", raising=False)
+    # No test may download the real logo catalogue: point it at a file that
+    # doesn't exist (tests that need one build their own, see test_logos.py).
+    monkeypatch.setenv("LATEX_FORGE_LOGOS_INDEX", str(home / "no-logo-catalogue.json"))
     return home
