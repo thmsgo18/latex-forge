@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
 import time
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from latex_forge.cli import main
 from latex_forge.logos import (
     CatalogueError,
     fetch_logo,
+    install_logos,
     install_project_logos,
     load_catalogue,
     parse_index,
@@ -234,6 +236,21 @@ def test_fetched_logo_is_cached(remote):
     count = len(remote["calls"])
     assert fetch_logo(cat, logo) == first
     assert len(remote["calls"]) == count
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_downloaded_logos_get_the_usual_permissions(remote, tmp_path):
+    old = os.umask(0o022)
+    try:
+        cat = load_catalogue()
+        project = tmp_path / "project"
+        install_logos(cat, cat.institution("sorbonne-universite"), None, project)
+    finally:
+        os.umask(old)
+    files = [p for p in project.iterdir() if p.is_file()]
+    assert files
+    for path in files:
+        assert stat.S_IMODE(path.stat().st_mode) == 0o644, path.name
 
 
 # ── Installing logos into a project ───────────────────────────────────────

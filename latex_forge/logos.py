@@ -394,12 +394,22 @@ def _http_get(url: str) -> bytes:
         raise CatalogueError(f"Cannot reach {url}: {reason}") from exc
 
 
+def _umask() -> int:
+    """The process umask (reading it means setting it, so put it back)."""
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
 def _write_atomic(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
+        # mkstemp creates owner-only files; give the usual permissions, since
+        # logos are copied from the cache into projects with their mode.
+        os.chmod(tmp_name, 0o666 & ~_umask())
         os.replace(tmp_name, path)
     except BaseException:
         Path(tmp_name).unlink(missing_ok=True)
