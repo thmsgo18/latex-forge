@@ -191,6 +191,8 @@ latex-forge logo custom add ~/Downloads/acme.pdf     # copied into every project
 
 The catalogue lives in the [gallery](https://github.com/thmsgo18/latex-forge-gallery/tree/main/logos) and starts with the universities of Paris and Île-de-France; anyone can [add theirs](https://github.com/thmsgo18/latex-forge-gallery/blob/main/CONTRIBUTING.md#adding-your-institutions-logos). Without a university in your profile, no institution logo is added. Details: [docs/logos.md](docs/logos.md).
 
+Catalogue commands check for changes at most once every five minutes and use the cached copy offline. Run `latex-forge logo update` to check immediately.
+
 ## Compile from the terminal
 
 No VS Code? No problem.

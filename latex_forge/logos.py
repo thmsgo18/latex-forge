@@ -21,6 +21,7 @@ cache, then to "no logo": a logo must never make project creation fail.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -31,7 +32,9 @@ import unicodedata
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path, PurePosixPath
+from typing import Literal
 
 # Index of the catalogue published by the gallery. Logo paths in the index
 # are relative to the folder that contains it.
@@ -43,10 +46,11 @@ LOGOS_INDEX_URL = (
 # (a local gallery checkout, or a test fixture).
 INDEX_ENV_VAR = "LATEX_FORGE_LOGOS_INDEX"
 
-# How long a downloaded index is used before it is fetched again.
-INDEX_MAX_AGE_SECONDS = 24 * 3600
+# Match the five-minute cache of raw.githubusercontent.com.
+INDEX_CHECK_INTERVAL_SECONDS = 300
 
 _HTTP_TIMEOUT_SECONDS = 15
+_INDEX_CHECK_TIMEOUT_SECONDS = 5
 
 VARIANTS = ("color", "black", "white")
 
@@ -347,7 +351,8 @@ def parse_index(data: dict, *, source: str, base: str) -> Catalogue:
         if not isinstance(raw, dict) or not raw.get("id") or not raw.get("name"):
             continue
         components = []
-        for comp in raw.get("components", []) or []:
+        raw_components = raw.get("components")
+        for comp in raw_components if isinstance(raw_components, list) else []:
             if not isinstance(comp, dict) or not comp.get("id") or not comp.get("name"):
                 continue
             components.append(Component(
@@ -394,6 +399,36 @@ def _http_get(url: str) -> bytes:
         raise CatalogueError(f"Cannot reach {url}: {reason}") from exc
 
 
+def _http_get_index(
+    url: str, *, etag: str | None, last_modified: str | None, timeout: int,
+) -> tuple[bytes | None, str | None, str | None]:
+    """Return the index and its validators, with a None body for HTTP 304."""
+    headers = {"User-Agent": "latex-forge"}
+    if etag:
+        headers["If-None-Match"] = etag
+    if last_modified:
+        headers["If-Modified-Since"] = last_modified
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            if response.status != 200:
+                raise CatalogueError(f"HTTP {response.status} while downloading {url}")
+            return (
+                response.read(),
+                response.headers.get("ETag"),
+                response.headers.get("Last-Modified"),
+            )
+    except urllib.error.HTTPError as exc:
+        # urllib delivers 304 as an exception, even for a conditional GET.
+        exc.close()
+        if exc.code == 304:
+            return None, None, None
+        raise CatalogueError(f"HTTP {exc.code} while downloading {url}") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        reason = getattr(exc, "reason", exc)
+        raise CatalogueError(f"Cannot reach {url}: {reason}") from exc
+
+
 def _umask() -> int:
     """The process umask (reading it means setting it, so put it back)."""
     mask = os.umask(0)
@@ -416,13 +451,50 @@ def _write_atomic(path: Path, data: bytes) -> None:
         raise
 
 
-def load_catalogue(*, refresh: bool = False) -> Catalogue:
-    """Load the logo catalogue, from the cache when it is recent enough.
+@dataclass(frozen=True)
+class CatalogueRefresh:
+    """Outcome of checking the index, including any cached copy used on failure."""
 
-    With *refresh*, the index is downloaded again whatever its age. When the
-    download fails, a cached index of any age is used instead; only when
-    there is none does this raise :class:`CatalogueError`.
-    """
+    catalogue: Catalogue
+    status: Literal["updated", "unchanged", "fallback", "cached", "local"]
+    cache_date: datetime | None = None
+    reason: str = ""
+
+
+def _read_index_metadata(
+    path: Path, digest: str,
+) -> tuple[float | None, str | None, str | None]:
+    """Read the last check and validators associated with these cached bytes."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, None, None
+    # The index and sidecar are replaced separately. Ignore metadata if a
+    # reader observes them between writes or two checks finish concurrently.
+    if isinstance(data, dict) and data.get("sha256") == digest:
+        checked_at = data.get("checked_at")
+        etag = data.get("etag")
+        last_modified = data.get("last_modified")
+        if (type(checked_at) in (float, int) and 0 <= checked_at < float("inf")
+                and all(value is None or (
+                    isinstance(value, str) and value.isprintable()
+                    and all(ord(char) < 256 for char in value)
+                ) for value in (etag, last_modified))):
+            return checked_at, etag, last_modified
+    return None, None, None
+
+
+def load_catalogue(*, refresh: bool = False) -> Catalogue:
+    """Load the catalogue, silently using a cached copy if a check fails."""
+    return _load_catalogue(refresh=refresh).catalogue
+
+
+def refresh_catalogue() -> CatalogueRefresh:
+    """Check for an index update immediately and report what happened."""
+    return _load_catalogue(refresh=True)
+
+
+def _load_catalogue(*, refresh: bool) -> CatalogueRefresh:
     source = _index_source()
 
     if not _is_url(source):
@@ -431,27 +503,67 @@ def load_catalogue(*, refresh: bool = False) -> Catalogue:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise CatalogueError(f"Cannot read the logo index {path}: {exc}") from exc
-        return parse_index(data, source=source, base=str(path.parent.resolve()))
+        catalogue = parse_index(data, source=source, base=str(path.parent.resolve()))
+        return CatalogueRefresh(catalogue, "local")
 
     cache_file = _cache_dir_for(source) / "logos.json"
-    is_fresh = (
-        cache_file.exists()
-        and time.time() - cache_file.stat().st_mtime < INDEX_MAX_AGE_SECONDS
-    )
-    if refresh or not is_fresh:
-        try:
-            payload = _http_get(source)
-            json.loads(payload.decode("utf-8"))
-            _write_atomic(cache_file, payload)
-        except (CatalogueError, ValueError) as exc:
-            if not cache_file.exists():
-                raise CatalogueError(f"Cannot load the logo catalogue: {exc}") from exc
-
+    metadata_file = cache_file.with_suffix(".meta.json")
+    base = source.rsplit("/", 1)[0] + "/"
+    cached = None
+    cache_date = None
+    digest = ""
     try:
-        data = json.loads(cache_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise CatalogueError(f"The cached logo index is unreadable: {exc}") from exc
-    return parse_index(data, source=source, base=source.rsplit("/", 1)[0] + "/")
+        with cache_file.open("rb") as fh:
+            payload = fh.read()
+            mtime = os.fstat(fh.fileno()).st_mtime
+        cached = parse_index(json.loads(payload.decode("utf-8")), source=source, base=base)
+        cache_date = datetime.fromtimestamp(mtime)
+        digest = hashlib.sha256(payload).hexdigest()
+    except (CatalogueError, OSError, ValueError):
+        pass  # An unreadable cache needs a full download.
+
+    checked_at, etag, last_modified = None, None, None
+    if cached is not None:
+        checked_at, etag, last_modified = _read_index_metadata(metadata_file, digest)
+    if (
+        cached is not None
+        and not refresh
+        and checked_at is not None
+        and 0 <= time.time() - checked_at < INDEX_CHECK_INTERVAL_SECONDS
+    ):
+        return CatalogueRefresh(cached, "cached", cache_date)
+
+    timeout = _HTTP_TIMEOUT_SECONDS if refresh else _INDEX_CHECK_TIMEOUT_SECONDS
+    try:
+        payload, new_etag, new_last_modified = _http_get_index(
+            source, etag=etag, last_modified=last_modified, timeout=timeout,
+        )
+        if payload is None:
+            if cached is None:
+                raise CatalogueError(f"HTTP 304 without a cached logo index from {source}")
+            result = CatalogueRefresh(cached, "unchanged", cache_date)
+        else:
+            catalogue = parse_index(json.loads(payload.decode("utf-8")), source=source, base=base)
+            _write_atomic(cache_file, payload)
+            digest = hashlib.sha256(payload).hexdigest()
+            etag, last_modified = new_etag, new_last_modified
+            result = CatalogueRefresh(catalogue, "updated")
+    except (CatalogueError, OSError, ValueError) as exc:
+        if cached is None:
+            raise CatalogueError(f"Cannot load the logo catalogue: {exc}") from exc
+        result = CatalogueRefresh(cached, "fallback", cache_date, str(exc))
+
+    # Record failed attempts too, so offline commands avoid repeated waits.
+    try:
+        _write_atomic(metadata_file, json.dumps({
+            "checked_at": time.time(),
+            "sha256": digest,
+            "etag": etag,
+            "last_modified": last_modified,
+        }).encode("utf-8"))
+    except OSError:
+        pass  # A usable index can still be returned if metadata cannot be saved.
+    return result
 
 
 def _sha256_file(path: Path) -> str:

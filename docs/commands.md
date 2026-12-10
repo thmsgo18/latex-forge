@@ -209,7 +209,7 @@ Institution logos (catalogue in the gallery) and your own logos. See [Logos](log
 | `latex-forge logo use REF` / `--none` | Choose your institution in the profile, for every new project |
 | `latex-forge logo add REF [--project DIR] [--json]` | Put an institution's logos into an existing project and point its title page at them |
 | `latex-forge logo custom add FILE…` / `list [--json]` / `remove NAME` | Manage your own logos, copied into every new project |
-| `latex-forge logo update` | Download the catalogue index now (otherwise refreshed daily) |
+| `latex-forge logo update` | Check for a catalogue update now (automatic checks are spaced five minutes apart) |
 
 `LATEX_FORGE_LOGOS_INDEX` points the CLI at another index (a URL, or the path of a local `logos.json`), e.g. to try a gallery checkout before its pull request is merged.
 

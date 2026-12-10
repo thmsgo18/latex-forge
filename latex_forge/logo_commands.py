@@ -29,6 +29,7 @@ from .logos import (
     load_catalogue,
     logo_ref,
     normalize_name,
+    refresh_catalogue,
     remove_custom_logo,
 )
 
@@ -97,7 +98,7 @@ def add_logo_parser(subparsers) -> None:
     target.add_argument("ref", nargs="?", help="Institution id, or <institution>/<component>.")
     target.add_argument("--none", action="store_true", help="Stop adding institution logos.")
 
-    logo_sub.add_parser("update", help="Download the latest catalogue index now.")
+    logo_sub.add_parser("update", help="Check for a catalogue update now.")
 
     custom = logo_sub.add_parser("custom", help="Manage your own logos, added to every project.")
     custom_sub = custom.add_subparsers(dest="custom_command", required=True)
@@ -117,9 +118,9 @@ def _err(message: str) -> int:
     return 1
 
 
-def _load(refresh: bool = False) -> Catalogue | None:
+def _load() -> Catalogue | None:
     try:
-        return load_catalogue(refresh=refresh)
+        return load_catalogue()
     except CatalogueError as exc:
         print(f"Logo catalogue unavailable: {exc}", file=sys.stderr)
         return None
@@ -340,11 +341,24 @@ def _cmd_use(args) -> int:
 
 
 def _cmd_update(args) -> int:
-    catalogue = _load(refresh=True)
-    if catalogue is None:
-        return 1
-    count = len(catalogue.institutions)
-    print(f"Logo catalogue up to date: {count} institution{'s' if count != 1 else ''}.")
+    try:
+        result = refresh_catalogue()
+    except CatalogueError as exc:
+        return _err(f"Logo catalogue unavailable: {exc}")
+
+    count = len(result.catalogue.institutions)
+    institutions = f"{count} institution{'s' if count != 1 else ''}"
+    if result.status == "fallback":
+        return _err(
+            f"Could not update the logo catalogue ({result.reason}). "
+            f"Using the copy from {result.cache_date:%Y-%m-%d %H:%M}: {institutions}."
+        )
+    message = {
+        "updated": "updated",
+        "unchanged": "already up to date",
+        "local": "up to date",
+    }[result.status]
+    print(f"Logo catalogue {message}: {institutions}.")
     return 0
 
 

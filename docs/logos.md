@@ -80,8 +80,15 @@ or the only file when there is just one.
 
 ## Offline
 
-The catalogue index is downloaded once a day and cached in
-`~/.latex-forge/logos/`, along with every logo file already used (checked
-against the index's SHA-256). Offline, the cache is used; with no cache, the
-project is created anyway, without institution logos, and a warning says so.
-`latex-forge logo update` downloads the index again right away.
+The catalogue index is cached in `~/.latex-forge/logos/catalogue/logos.json`,
+along with the logo files already used (checked against the index's SHA-256).
+Commands that use the catalogue check for changes if at least five minutes
+have passed since the previous attempt. An unchanged index stays in the cache
+without another download. If a check fails, commands keep using the cached
+index and wait five minutes before checking again. With no cached index,
+project creation continues without institution logos and prints a warning.
+
+`latex-forge logo update` checks immediately and reports whether it downloaded
+an update or the catalogue was already current. If the check fails, it reports
+the error and exits with status 1, showing the date of the cached copy when
+available.

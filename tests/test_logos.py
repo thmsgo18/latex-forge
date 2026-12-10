@@ -6,6 +6,9 @@ import json
 import os
 import stat
 import time
+import urllib.error
+from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -175,7 +178,7 @@ def test_parse_index_rejects_a_non_index():
 
 @pytest.fixture()
 def remote(tmp_path, monkeypatch):
-    """Serve the fixture catalogue through a fake `_http_get`, counting calls."""
+    """Serve the index through fake HTTP and logo files through a fake _http_get."""
     root = tmp_path / "remote"
     root.mkdir()
     index = _index(root)
@@ -185,6 +188,31 @@ def remote(tmp_path, monkeypatch):
         if path.is_file():
             files[base + path.relative_to(root).as_posix()] = path.read_bytes()
     calls = []
+    index_url = base + "logos.json"
+    remote = {
+        "files": files,
+        "calls": calls,
+        "base": base,
+        "requests": [],
+        "etag": '"v1"',
+        "last_modified": "Fri, 04 Dec 2026 12:00:00 GMT",
+        "offline": False,
+        "cache_file": logos._cache_dir_for(index_url) / "logos.json",
+    }
+
+    def fake_urlopen(request, *, timeout):
+        assert request.full_url == index_url
+        remote["requests"].append((dict(request.header_items()), timeout))
+        if remote["offline"]:
+            raise urllib.error.URLError("offline")
+        if index_url not in files:
+            raise urllib.error.HTTPError(index_url, 404, "Not Found", {}, BytesIO())
+        if remote["etag"] and request.get_header("If-none-match") == remote["etag"]:
+            raise urllib.error.HTTPError(index_url, 304, "Not Modified", {}, BytesIO())
+        response = BytesIO(files[index_url])
+        response.status = 200
+        response.headers = {"ETag": remote["etag"], "Last-Modified": remote["last_modified"]}
+        return response
 
     def fake_get(url):
         calls.append(url)
@@ -193,25 +221,102 @@ def remote(tmp_path, monkeypatch):
         return files[url]
 
     monkeypatch.setattr(logos, "_http_get", fake_get)
-    monkeypatch.setenv("LATEX_FORGE_LOGOS_INDEX", base + "logos.json")
-    return {"files": files, "calls": calls, "base": base}
+    monkeypatch.setattr(logos.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("LATEX_FORGE_LOGOS_INDEX", index_url)
+    return remote
+
+
+def _expire_index_check(remote):
+    metadata_file = remote["cache_file"].with_suffix(".meta.json")
+    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+    metadata["checked_at"] = time.time() - logos.INDEX_CHECK_INTERVAL_SECONDS - 10
+    metadata_file.write_text(json.dumps(metadata), encoding="utf-8")
+    return metadata_file
 
 
 def test_index_is_cached_and_reused(remote):
     load_catalogue()
     load_catalogue()
-    assert remote["calls"].count(remote["base"] + "logos.json") == 1
-    load_catalogue(refresh=True)
-    assert remote["calls"].count(remote["base"] + "logos.json") == 2
+    assert remote["requests"] == [({"User-agent": "latex-forge"}, 5)]
 
 
-def test_stale_cache_is_used_when_offline(remote, monkeypatch):
-    cat = load_catalogue()
-    cache_file = logos._cache_dir_for(cat.source) / "logos.json"
-    old = time.time() - logos.INDEX_MAX_AGE_SECONDS - 10
-    os.utime(cache_file, (old, old))
-    remote["files"].clear()  # the network is gone
+def test_conditional_check_keeps_unchanged_index(remote):
+    load_catalogue()
+    metadata_file = _expire_index_check(remote)
+    cache_file = remote["cache_file"]
+    before = cache_file.stat().st_mtime_ns
+    payload = cache_file.read_bytes()
+
     assert len(load_catalogue().institutions) == 2
+    assert remote["requests"][-1] == ({
+        "User-agent": "latex-forge",
+        "If-none-match": remote["etag"],
+        "If-modified-since": remote["last_modified"],
+    }, 5)
+    assert cache_file.stat().st_mtime_ns == before
+    assert cache_file.read_bytes() == payload
+    assert json.loads(metadata_file.read_text(encoding="utf-8"))["checked_at"] > time.time() - 300
+    load_catalogue()
+    assert len(remote["requests"]) == 2
+
+
+def test_conditional_check_replaces_changed_index(remote):
+    load_catalogue()
+    metadata_file = _expire_index_check(remote)
+    payload = b'{"institutions": [{"id": "new", "name": "New institution"}]}'
+    remote["files"][remote["base"] + "logos.json"] = payload
+    remote["etag"] = '"v2"'
+    remote["last_modified"] = None
+
+    assert [inst.id for inst in load_catalogue().institutions] == ["new"]
+    assert remote["requests"][-1][0]["If-none-match"] == '"v1"'
+    assert remote["cache_file"].read_bytes() == payload
+    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+    assert metadata["etag"] == '"v2"'
+    assert metadata["last_modified"] is None
+
+
+@pytest.mark.parametrize("sidecar", [None, "{", "[]"])
+def test_missing_or_corrupted_sidecar_triggers_unconditional_check(remote, sidecar):
+    load_catalogue()
+    metadata_file = remote["cache_file"].with_suffix(".meta.json")
+    if sidecar is None:
+        metadata_file.unlink()
+    else:
+        metadata_file.write_text(sidecar, encoding="utf-8")
+
+    assert len(load_catalogue().institutions) == 2
+    assert remote["requests"] == [({"User-agent": "latex-forge"}, 5)] * 2
+    assert json.loads(metadata_file.read_text(encoding="utf-8"))["etag"] == '"v1"'
+
+
+def test_stale_cache_is_used_silently_by_list_when_offline(remote, capsys):
+    load_catalogue()
+    _expire_index_check(remote)
+    old = time.time() - 30 * 24 * 3600
+    os.utime(remote["cache_file"], (old, old))
+    remote["offline"] = True
+
+    assert main(["logo", "list"]) == 0
+    assert main(["logo", "list"]) == 0
+    output = capsys.readouterr()
+    assert "Sorbonne Université" in output.out
+    assert output.err == ""
+    assert len(remote["requests"]) == 2
+
+
+@pytest.mark.parametrize("payload", [b"{", b'{"templates": []}'])
+def test_invalid_download_keeps_cached_index_and_validators(remote, payload):
+    load_catalogue()
+    metadata_file = _expire_index_check(remote)
+    cache_file = remote["cache_file"]
+    original = cache_file.read_bytes()
+    remote["files"][remote["base"] + "logos.json"] = payload
+    remote["etag"] = '"v2"'
+
+    assert len(load_catalogue().institutions) == 2
+    assert cache_file.read_bytes() == original
+    assert json.loads(metadata_file.read_text(encoding="utf-8"))["etag"] == '"v1"'
 
 
 def test_no_cache_and_offline_raises(remote):
@@ -468,17 +573,57 @@ def test_cli_custom_commands(tmp_path, capsys):
     assert main(["logo", "custom", "remove", "brand.png"]) == 1
 
 
-def test_cli_update_downloads_the_index_again(remote, capsys):
-    load_catalogue()  # cached and still fresh: only `update` downloads again
+def test_cli_update_downloads_changed_index(remote, capsys):
+    load_catalogue()
+    remote["files"][remote["base"] + "logos.json"] = (
+        b'{"institutions": [{"id": "new", "name": "New institution"}]}'
+    )
+    remote["etag"] = '"v2"'
     assert main(["logo", "update"]) == 0
-    assert remote["calls"].count(remote["base"] + "logos.json") == 2
-    assert "Logo catalogue up to date: 2 institutions." in capsys.readouterr().out
+    assert len(remote["requests"]) == 2
+    assert remote["requests"][-1][0]["If-none-match"] == '"v1"'
+    assert remote["requests"][-1][1] == logos._HTTP_TIMEOUT_SECONDS
+    assert capsys.readouterr() == ("Logo catalogue updated: 1 institution.\n", "")
+
+
+def test_cli_update_reports_unchanged_index(remote, capsys):
+    load_catalogue()
+    assert main(["logo", "update"]) == 0
+    assert len(remote["requests"]) == 2
+    assert capsys.readouterr() == ("Logo catalogue already up to date: 2 institutions.\n", "")
+
+
+def test_cli_update_fails_offline_with_cache(remote, capsys):
+    load_catalogue()
+    cache_file = remote["cache_file"]
+    old = time.time() - 86400
+    os.utime(cache_file, (old, old))
+    cache_date = datetime.fromtimestamp(cache_file.stat().st_mtime)
+    remote["offline"] = True
+
+    assert main(["logo", "update"]) == 1
+    assert capsys.readouterr() == (
+        "",
+        f"Could not update the logo catalogue (Cannot reach {remote['base']}logos.json: offline). "
+        f"Using the copy from {cache_date:%Y-%m-%d %H:%M}: 2 institutions.\n",
+    )
 
 
 def test_cli_update_fails_without_network_or_cache(remote, capsys):
-    remote["files"].clear()
+    remote["offline"] = True
     assert main(["logo", "update"]) == 1
-    assert "Logo catalogue unavailable" in capsys.readouterr().err
+    assert capsys.readouterr() == (
+        "",
+        "Logo catalogue unavailable: Cannot load the logo catalogue: "
+        f"Cannot reach {remote['base']}logos.json: offline\n",
+    )
+
+
+def test_cli_update_reads_local_index_without_cache(remote, catalogue_dir, capsys):
+    assert main(["logo", "update"]) == 0
+    assert capsys.readouterr() == ("Logo catalogue up to date: 2 institutions.\n", "")
+    assert remote["requests"] == []
+    assert not logos.logos_home().exists()
 
 
 def test_cli_search_text_output(catalogue_dir, capsys):

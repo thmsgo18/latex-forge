@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+- `latex-forge logo update` reports a failed check and exits with status 1, even when a cached copy is available.
+
+### Changed
+- The logo catalogue uses conditional freshness checks at five-minute intervals. An unchanged index stays cached without another download.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added
