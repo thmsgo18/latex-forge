@@ -133,18 +133,23 @@ def test_update_installs_newer_version(installed_tpl, monkeypatch, tmp_path):
 # ── update_templates — no gallery URL ────────────────────────────────────
 
 
-def test_update_skips_non_gallery_template(tmp_path, isolated_env):
+@pytest.mark.parametrize("install_url", [
+    "https://example.com/custom.zip",
+    "https://example.com/thmsgo18/latex-forge-gallery/custom.zip",
+    "https://github.com/thmsgo18/latex-forge-gallery-fork",
+])
+def test_update_skips_non_gallery_template(install_url, isolated_env):
     fake_user, _ = isolated_env
     tpl_dir = fake_user / "custom-tpl"
     tpl_dir.mkdir(parents=True)
     (tpl_dir / "main.tex").write_text("x")
-    # Record with a non-gallery URL
-    meta.record("custom-tpl", install_url="https://example.com/custom.zip", version="1.0.0")
+    meta.record("custom-tpl", install_url=install_url, version="1.0.0")
 
     results = update_templates(_gallery_data=GALLERY_DATA)
     r = next((x for x in results if x["name"] == "custom-tpl"), None)
     assert r is not None
     assert r["status"] == "skipped"
+    assert r["reason"] == "no gallery install_url"
 
 
 # ── update_templates — builtin ────────────────────────────────────────────
