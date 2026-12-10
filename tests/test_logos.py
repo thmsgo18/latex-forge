@@ -468,6 +468,104 @@ def test_cli_custom_commands(tmp_path, capsys):
     assert main(["logo", "custom", "remove", "brand.png"]) == 1
 
 
+def test_cli_update_downloads_the_index_again(remote, capsys):
+    load_catalogue()  # cached and still fresh: only `update` downloads again
+    assert main(["logo", "update"]) == 0
+    assert remote["calls"].count(remote["base"] + "logos.json") == 2
+    assert "Logo catalogue up to date: 2 institutions." in capsys.readouterr().out
+
+
+def test_cli_update_fails_without_network_or_cache(remote, capsys):
+    remote["files"].clear()
+    assert main(["logo", "update"]) == 1
+    assert "Logo catalogue unavailable" in capsys.readouterr().err
+
+
+def test_cli_search_text_output(catalogue_dir, capsys):
+    assert main(["logo", "search", "maths"]) == 0
+    out = capsys.readouterr().out
+    assert "universite-paris-cite/ufr-mathematiques-informatique" in out
+    assert "latex-forge logo use <ref>" in out
+
+    assert main(["logo", "search", "nowhere"]) == 0
+    out = capsys.readouterr().out
+    assert "No institution found." in out
+    assert "logo-request.yml" in out
+
+
+def test_cli_list_text_output(catalogue_dir, capsys):
+    assert main(["logo", "list"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split()[0] == "sorbonne-universite"  # sorted by name
+    upc = next(line for line in lines if "universite-paris-cite" in line)
+    assert upc.endswith("Université Paris Cité — Paris  (2 components)")
+    assert "component" not in next(line for line in lines if "sorbonne-universite" in line)
+
+    assert main(["logo", "list", "--city", "Lyon"]) == 0
+    assert "No institution in the catalogue matches." in capsys.readouterr().out
+
+
+def test_cli_show_text_output(catalogue_dir, capsys):
+    assert main(["logo", "show", "universite-paris-cite"]) == 0
+    out = capsys.readouterr().out
+    assert "Université Paris Cité  [universite-paris-cite]" in out
+    assert "Location  Paris, Île-de-France, FR" in out
+    assert "Website   https://u-paris.fr" in out
+    assert "Logos     color (default), black" in out
+    assert "universite-paris-cite/ufr-mathematiques-informatique" in out and "(own logo)" in out
+    assert "universite-paris-cite/faculte-de-sante" in out and "(university logo)" in out
+
+    assert main(["logo", "show", "universite-paris-cite/faculte-de-sante"]) == 0
+    out = capsys.readouterr().out
+    assert "Part of   Université Paris Cité" in out
+    assert "Logos     none — Université Paris Cité's logos are used" in out
+
+
+def test_cli_show_json_for_a_component(catalogue_dir, capsys):
+    assert main(["logo", "show", "universite-paris-cite/ufr-mathematiques-informatique", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["ref"] == "universite-paris-cite/ufr-mathematiques-informatique"
+    assert data["logos"][0]["url"].startswith("file://")
+
+
+def test_cli_use_unknown_ref_suggests_and_keeps_the_profile(catalogue_dir, capsys):
+    from latex_forge.profile import load_profile, save_profile
+
+    save_profile({"university_id": "sorbonne-universite"})
+    assert main(["logo", "use", "paris-cite"]) == 1
+    err = capsys.readouterr().err
+    assert "Did you mean:" in err and "universite-paris-cite" in err
+    assert load_profile()["university_id"] == "sorbonne-universite"
+
+
+def test_cli_add_needs_an_existing_project(catalogue_dir, tmp_path, capsys):
+    assert main(["logo", "add", "sorbonne-universite", "--project", str(tmp_path / "missing")]) == 1
+    assert "Project folder not found" in capsys.readouterr().err
+
+
+def test_cli_custom_text_output_and_errors(tmp_path, capsys):
+    from latex_forge.profile import load_profile, save_profile
+
+    assert main(["logo", "custom", "list"]) == 0
+    assert "(none yet)" in capsys.readouterr().out
+
+    svg = tmp_path / "brand.svg"
+    svg.write_text("<svg/>", encoding="utf-8")
+    png = tmp_path / "brand.png"
+    png.write_bytes(PNG)
+    assert main(["logo", "custom", "add", str(tmp_path / "missing.png"), str(svg), str(png)]) == 1
+    captured = capsys.readouterr()
+    assert "File not found" in captured.err and "Unsupported logo format '.svg'" in captured.err
+    assert "Added brand.png" in captured.out  # one bad file doesn't stop the others
+
+    assert main(["logo", "custom", "add", str(png)]) == 1
+    assert "already exists" in capsys.readouterr().err
+
+    save_profile({**load_profile(), "company_logo": "brand.png"})
+    assert main(["logo", "custom", "list"]) == 0
+    assert "brand.png  (main, \\companylogo)" in capsys.readouterr().out
+
+
 # ── `profile set` pickers ─────────────────────────────────────────────────
 
 
