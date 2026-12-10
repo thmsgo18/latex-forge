@@ -30,8 +30,7 @@ def isolated_user_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(tm, "_user_templates_dir", lambda: fake_dir)
     monkeypatch.setattr(proj, "user_templates_dir", lambda: fake_dir)
     monkeypatch.setattr(meta, "metadata_path", lambda: fake_meta)
-    # Prevent network calls in _record_installation by making _GALLERY_HOST never match
-    monkeypatch.setattr(tm, "_GALLERY_HOST", "__no_match__")
+    monkeypatch.setattr(tm, "fetch_gallery_json", lambda: pytest.fail("Unexpected gallery fetch"))
     yield fake_dir
 
 
@@ -76,6 +75,55 @@ def test_install_local_dir(sample_template):
     assert name == "my-template"
     assert path.is_dir()
     assert (path / "main.tex").exists()
+
+
+def test_install_local_dir_with_github_in_path(tmp_path, sample_template):
+    parent = tmp_path / "github.com" / "thmsgo18" / "latex-forge-gallery"
+    parent.mkdir(parents=True)
+    source = sample_template.rename(parent / sample_template.name)
+
+    name, path = install_template(str(source))
+
+    assert name == sample_template.name
+    assert (path / "main.tex").read_bytes() == (source / "main.tex").read_bytes()
+
+
+@pytest.mark.parametrize("source", [
+    "https://evil.example/github.com/a/b",
+    "https://github.com.evil.example/a/b",
+    "https://github.com@evil.example/a/b",
+    "ftp://github.com/a/b",
+    "https://[github.com/a/b",
+])
+def test_install_rejects_non_github_urls(source, monkeypatch):
+    monkeypatch.setattr(
+        "latex_forge.template_manager._install_from_github",
+        lambda *args, **kwargs: pytest.fail("Unexpected GitHub install"),
+    )
+
+    with pytest.raises(ValueError, match="Cannot install"):
+        install_template(source)
+
+
+@pytest.mark.parametrize(("source", "repo", "subdir", "expected_name"), [
+    ("https://github.com/owner/repo", "repo", "", "repo"),
+    ("http://WWW.GitHub.COM/owner/repo/", "repo", "", "repo"),
+    ("https://github.com/owner/repo.git", "repo.git", "", "repo.git"),
+    ("https://github.com/owner/repo/tree/main/templates/report/?view=1",
+     "repo", "templates/report/", "report"),
+])
+def test_install_github_url(source, repo, subdir, expected_name, monkeypatch):
+    def fake_download(url, dest):
+        assert url == f"https://github.com/owner/{repo}/archive/HEAD.zip"
+        with zipfile.ZipFile(dest, "w") as archive:
+            archive.writestr(f"repo-main/{subdir}main.tex", "template")
+
+    monkeypatch.setattr("latex_forge.template_manager._download_url", fake_download)
+
+    name, path = install_template(source)
+
+    assert name == expected_name
+    assert (path / "main.tex").read_text() == "template"
 
 
 def test_install_local_dir_custom_name(sample_template):

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 - `latex-forge logo update` reports a failed check and exits with status 1, even when a cached copy is available.
+- Template installation now checks the exact GitHub hostname, so local paths containing `github.com` and URLs on other hosts are routed correctly.
 
 ### Changed
 - The logo catalogue uses conditional freshness checks at five-minute intervals. An unchanged index stays cached without another download.

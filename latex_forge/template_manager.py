@@ -17,13 +17,14 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # URL of the gallery's machine-readable index
 GALLERY_JSON_URL = (
     "https://raw.githubusercontent.com/thmsgo18/latex-forge-gallery/main/gallery.json"
 )
-# URL pattern that identifies a gallery install URL
-_GALLERY_HOST = "thmsgo18/latex-forge-gallery"
+# Owner and repository of the template gallery
+_GALLERY_REPO = "thmsgo18/latex-forge-gallery"
 
 # Per-template archives published by .github/workflows/build-archives.yml to
 # the gallery's `dist` branch — a flat ZIP per template (main.tex at the
@@ -90,7 +91,7 @@ def install_template(
         )
     source = source.strip()
 
-    if "github.com" in source:
+    if _is_github_url(source):
         template_name, path = _install_from_github(source, name, force=force)
     elif source.startswith(("https://", "http://")) and source.endswith(".zip"):
         template_name, path = _install_from_zip_url(source, name, force=force)
@@ -270,7 +271,7 @@ def update_templates(
         install_url = meta.get("install_url", "")
 
         # Skip templates not installed from the gallery
-        if not install_url or _GALLERY_HOST not in install_url:
+        if not install_url or not _is_gallery_url(install_url):
             results.append({
                 "name": tname,
                 "status": "skipped",
@@ -351,14 +352,28 @@ def _write_engine(toml_path: Path, engine: str) -> None:
     toml_path.write_text(updated, encoding="utf-8")
 
 
+def _is_github_url(source: str) -> bool:
+    try:
+        url = urlsplit(source)
+    except ValueError:
+        return False
+    return url.scheme in ("http", "https") and url.hostname in ("github.com", "www.github.com")
+
+
+def _is_gallery_url(source: str) -> bool:
+    if not _is_github_url(source):
+        return False
+    parts = urlsplit(source).path.lstrip("/").split("/", 2)
+    return "/".join(parts[:2]) == _GALLERY_REPO
+
+
 def _record_installation(name: str, source: str) -> None:
     """Save install metadata; try to fetch the version from gallery if applicable."""
     from . import installed_templates as _meta
 
     version: str | None = None
 
-    # If this looks like a gallery URL, try to get the version from gallery.json
-    if _GALLERY_HOST in source:
+    if _is_gallery_url(source):
         try:
             data = fetch_gallery_json()
             for t in data.get("templates", []):
@@ -390,20 +405,14 @@ def _download_url(url: str, dest: Path) -> None:
 
 def _install_from_github(url: str, name: str | None, force: bool = False) -> tuple[str, Path]:
     """Install from a GitHub URL, optionally pointing to a subdirectory."""
-    parts = url.rstrip("/").split("/")
-
-    try:
-        gh_idx = next(i for i, p in enumerate(parts) if p == "github.com")
-        owner = parts[gh_idx + 1]
-        repo = parts[gh_idx + 2]
-    except (StopIteration, IndexError):
+    parts = urlsplit(url).path.strip("/").split("/")
+    if len(parts) < 2 or not all(parts[:2]):
         raise ValueError(f"Invalid GitHub URL: {url!r}")
+    owner, repo = parts[:2]
 
     subdir: str | None = None
-    if "tree" in parts:
-        tree_idx = parts.index("tree")
-        if len(parts) > tree_idx + 2:
-            subdir = "/".join(parts[tree_idx + 2:])
+    if len(parts) > 4 and parts[2] == "tree":
+        subdir = "/".join(parts[4:])
 
     template_name = name or (subdir.split("/")[-1] if subdir else repo)
 
@@ -446,7 +455,7 @@ def _gallery_archive_url(owner: str, repo: str, subdir: str | None) -> str | Non
     `dist` branch. Anything else (forks, other repos, the gallery root) falls
     back to a full repository download.
     """
-    if f"{owner}/{repo}" != _GALLERY_HOST or not subdir:
+    if f"{owner}/{repo}" != _GALLERY_REPO or not subdir:
         return None
     parts = subdir.split("/")
     if len(parts) != 3 or parts[0] != "templates":
