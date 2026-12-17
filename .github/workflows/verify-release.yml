@@ -28,7 +28,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       # Full version: setup-uv publishes no floating major tag.
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install the release from PyPI
         shell: bash
